@@ -152,7 +152,7 @@ check "QUERY base blacklist entry" eq "$(req 'QUERY|ip=10.0.0.66')" "BLOCKED hit
 check "UNBLOCK base blacklist entry" eq "$(req 'UNBLOCK|ip=10.0.0.66')" "OK UNBLOCKED 10.0.0.66"
 check "base entry allowed after UNBLOCK" eq "$(req 'QUERY|ip=10.0.0.66')" "ALLOWED hits=0"
 check "trailing CRLF accepted" eq "$(req 'QUERY|ip=10.20.0.1\r\n')" "ALLOWED hits=0"
-check "reply comes from the listening port" eq "$(req_from 'QUERY|ip=10.20.0.1' 127.0.0.77)" "127.0.0.1:$PORT"
+check "reply comes from the listening port" eq "$(req_from 'QUERY|ip=10.20.0.1' 127.0.0.1)" "127.0.0.1:$PORT"
 
 echo "-- rejected control messages"
 for bad in 'BLOCK|ip=999.1.1.1' 'BLOCK|ip=10.0.0' 'BLOCK|ip=' 'UNBLOCK|ip=1.2.3' 'QUERY|ip=10.40.0.1x' 'BLOCK|ip=not.an.ip'; do

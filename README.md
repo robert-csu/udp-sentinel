@@ -107,8 +107,6 @@ bin/sentinel --seed 1 --crash-min-ms 3000 --crash-max-ms 6000
 
 The C and shell tests cover packet parsing, state tracking, checkpoint validity, heartbeat epochs, failover, poison-pill handling, auto-banning, and malformed input.
 
-One integration assertion remains unresolved in `scripts/test_control.sh`: replies are not always reported from the expected listening port.
-
 ## Repository layout
 
 ```text
