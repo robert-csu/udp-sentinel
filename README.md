@@ -1,51 +1,133 @@
-# cs456-udp-sentinel
+# UDP Sentinel
 
-## Build and run
+A C-based UDP packet filtering and fault-tolerance project combining network state management, heartbeat monitoring, adversarial testing, and passive standby recovery.
 
-```sh
-make              # build sentinel, monitor, client into bin/
-make tests        # build the C unit tests in tests/ into bin/tests/
-make test         # build everything, run the C unit tests, then scripts/test_*.sh
-make clean        # remove build/ and bin/
-make distclean    # clean, plus delete everything in logs/
+The system demonstrates failure detection, stale or spoofed heartbeat rejection, checkpoint-based state preservation, and automated standby takeover.
+
+## Overview
+
+UDP Sentinel contains three executable components:
+
+- **Sentinel:** filters UDP packets, applies blacklist rules, tracks activity, sends heartbeats, and maintains checkpoints.
+- **Monitor:** validates heartbeats, detects missed heartbeats, and starts a standby process.
+- **Client:** sends test packets and queries or updates Sentinel state.
+
+## Implemented features
+
+- IPv4 blacklist loading and dynamic block, unblock, and query operations
+- Filtering based on the real UDP sender address
+- Per-IP hit tracking and automatic blocking after 20 packets in one second
+- Rejection of malformed, oversized, NUL-containing, and invalid-IP datagrams
+- Heartbeats every 500 ms
+- Validation using process ID, sequence number, and epoch
+- Passive standby recovery from checkpointed state
+- Controlled crash timing with reproducible random seeds
+- C unit tests and shell-based integration tests
+- Replay, spoofed-heartbeat, stale-epoch, and false-failover test scripts
+
+## Architecture
+
+```text
+UDP Client
+    |
+    | packets and control
+    v
+UDP Sentinel -- heartbeats --> Monitor
+    |                            |
+    | checkpoints                +-- starts standby
+    v                            |
+Checkpoint state                 v
+                            Standby Sentinel
 ```
 
-## Sentinel
+The primary periodically writes runtime state to checkpoint files. When the Monitor detects a missing heartbeat, it starts a standby with the next epoch. The standby restores the latest valid checkpoint, takes over the listening port, and continues with the preserved blacklist and hit counts.
 
-The sentinel is the critical service. It listens for UDP packets, drops the ones that come from a
-blacklisted address, sends a heartbeat to the monitor on a fixed interval, and (unless told not to)
-crashes itself at a random time so the monitor has something to detect.
+Protocol formats are documented in [docs/PROTOCOL.md](docs/PROTOCOL.md).
+
+## Fault and security testing
+
+The test suite covers:
+
+- Replayed and stale heartbeat sequences
+- Unexpected process IDs
+- Unauthorized epoch changes
+- Primary process crashes
+- Standby state restoration
+- Poison-pill packets
+- Oversized and malformed datagrams
+- Auto-ban thresholds and blacklist bounds
+
+The adversarial scripts are intended for controlled loopback testing. They demonstrate selected replay and identity weaknesses rather than providing a general-purpose security tool.
+
+## Build
+
+Linux with GCC and POSIX threading support is required.
 
 ```sh
-bin/sentinel [--blacklist <path>] [--no-crash] [--seed <n>] [--crash-min-ms <n>] [--crash-max-ms <n>] [--help]
+make
 ```
 
-| Option | Default | Meaning |
-|---|---|---|
-| `--blacklist <path>` | `config/blacklist.txt` | File of blocked IPv4 addresses |
-| `--no-crash` | off | Disable the random crash; run until Ctrl-C or SIGTERM |
-| `--seed <n>` | time and pid | Seed for the crash timing. The seed in use is printed at startup, so a crash can be reproduced |
-| `--crash-min-ms <n>` | 5000 | Earliest the crash can happen, in milliseconds after startup |
-| `--crash-max-ms <n>` | 20000 | Latest the crash can happen |
+This builds `bin/sentinel`, `bin/monitor`, and `bin/client`.
 
-A bad or missing option value prints a message and exits with code 2. `--crash-min-ms` must not exceed `--crash-max-ms`.
+| Command | Purpose |
+|---|---|
+| `make` | Build the executables |
+| `make tests` | Build C unit tests |
+| `make test` | Build and run all C and shell tests |
+| `make clean` | Remove build and binary directories |
+| `make distclean` | Remove build artifacts and generated logs |
 
-### Trying it by hand
+## Run locally
 
-Listen for heartbeats in one terminal:
+Start the Monitor:
 
 ```sh
-python3 -c "import socket;s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM);s.bind(('127.0.0.1',9100));[print(s.recvfrom(200)[0].decode(),flush=True) for _ in iter(int,1)]"
+make run-monitor
 ```
 
-Run the sentinel in a second one. A short crash window makes the demo quick, and a fixed seed repeats it:
+Start the Sentinel:
+
+```sh
+make run-sentinel
+```
+
+Start the Client:
+
+```sh
+make run-client
+```
+
+For a repeatable failover demonstration:
 
 ```sh
 bin/sentinel --seed 1 --crash-min-ms 3000 --crash-max-ms 6000
 ```
 
-Send a packet from a blacklisted address in a third:
+## Testing status
 
-```sh
-python3 -c "import socket;s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM);s.bind(('127.0.0.66',0));s.sendto(b'PKT|src=8.8.8.8|dst_port=80|seq=1|payload=hi',('127.0.0.1',9000))"
+The C and shell tests cover packet parsing, state tracking, checkpoint validity, heartbeat epochs, failover, poison-pill handling, auto-banning, and malformed input.
+
+One integration assertion remains unresolved in `scripts/test_control.sh`: replies are not always reported from the expected listening port.
+
+## Repository layout
+
+```text
+src/       Sentinel, Monitor, Client, state, and checkpoint implementations
+tests/     C unit tests
+scripts/   Integration tests and adversarial demonstrations
+docs/      Protocol documentation
+config/    Blacklist configuration
 ```
+
+## Scope and limitations
+
+This project demonstrates systems and networking concepts in a controlled local environment. It is not a production-ready firewall or intrusion-prevention system.
+
+- The UDP protocol does not provide cryptographic authentication or encryption.
+- Heartbeat validation reduces selected spoofing and replay cases but is not a complete authentication system.
+- Failover is implemented for a local POSIX process environment.
+- Crash timing and adversarial scenarios are intentional test features.
+
+## Team
+
+UDP Sentinel was developed as a team project. Individual contributions are documented in [CONTRIBUTIONS.md](CONTRIBUTIONS.md).
